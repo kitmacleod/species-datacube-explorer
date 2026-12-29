@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Species datacube explorer</title>
+<style>
+:root{--bg:#fafaf7;--fg:#1d2326;--mut:#667;--card:#fff;--bd:#d9d9d2;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14181a;--fg:#e8e8e2;--mut:#9aa;--card:#1d2326;--bd:#363d40;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#14181a;--fg:#e8e8e2;--mut:#9aa;--card:#1d2326;--bd:#363d40;color-scheme:dark}
+*{box-sizing:border-box}html,body{margin:0}
+body{background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;padding:14px}
+h1{font-size:20px;margin:0 0 2px}p.s{margin:0 0 10px;color:var(--mut)}
+.wrap{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(280px,1fr);gap:14px}
+@media(max-width:820px){.wrap{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:10px}
+#cv{width:100%;height:480px;position:relative;touch-action:none;cursor:grab}
+#cv canvas{display:block;width:100%;height:100%}
+#tip{position:absolute;left:8px;bottom:8px;right:8px;font-size:13px;background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:6px 9px;pointer-events:none;min-height:34px}
+.ctl{display:grid;grid-template-columns:auto 1fr;gap:6px 8px;align-items:center;margin-bottom:8px}
+select{width:100%;padding:5px;border-radius:6px;border:1px solid var(--bd);background:var(--bg);color:var(--fg)}
+.leg{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;margin:6px 0}
+.sw{display:inline-block;width:13px;height:13px;border-radius:3px;vertical-align:-2px;margin-right:4px;border:1px solid #0003}
+.hat{background:repeating-linear-gradient(45deg,transparent 0 3px,#8889 3px 4px)}
+.tw{overflow-x:auto}table{border-collapse:collapse;font-size:12px;width:100%}
+td,th{border:1px solid var(--bd);padding:3px 4px;text-align:center}th{font-weight:600;background:var(--bg)}
+td.r{text-align:left;font-weight:600;background:var(--bg)}
+.note{font-size:12.5px;color:var(--mut);margin-top:8px}
+.badge{font-size:12px;padding:1px 7px;border-radius:9px;border:1px solid var(--bd);color:var(--mut)}
+label{font-size:13px}
+</style></head><body>
+<h1>Species datacube explorer <span class="badge" id="src">loading…</span></h1>
+<p class="s">Species group × UK nation × decade, coloured by trend category. Drag to rotate, scroll or pinch to zoom, hover or tap a cube to read it.</p>
+<div class="wrap">
+<div>
+<div class="card" id="cv"><div id="tip">Hover over a cube.</div></div>
+<div class="note"><b>Illustrative data.</b> The values are synthetic placeholders shaped loosely like the State of Nature 2023 narrative (e.g. moth and butterfly declines, freshwater invertebrate recovery). They are not the report’s published figures. Replace the arrays in <code>makeData()</code> with real indicator output to make this a faithful product.</div>
+</div>
+<div>
+<div class="card">
+<div class="ctl">
+<label for="m">Measure</label><select id="m"><option value="0">Abundance trend</option><option value="1">Distribution trend</option></select>
+<label for="t">Decade</label><select id="t"></select>
+<label for="g">Group</label><select id="g"></select>
+<label for="r">Region</label><select id="r"></select>
+<label for="ar">Spin</label><span><input type="checkbox" id="ar" checked> <label for="ar">auto-rotate</label></span>
+</div>
+<div class="leg" id="leg"></div>
+<div class="note" style="margin-top:0">Opacity shows confidence (solid = high, faint = low). Wireframes are cells with insufficient data, never treated as “little change”. Cube size is constant.</div>
+</div>
+<div class="card" style="margin-top:14px"><b id="sh">2D slice</b><div class="tw" id="sl"></div>
+<div class="note">The 2D slice is the analytical view; the cube is the communication device. Mixing the three measures (abundance, distribution, extinction risk) into one score is deliberately avoided.</div></div>
+</div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script type="module">
+const G=["Birds","Mammals","Butterflies","Moths","Vascular plants","Freshwater invertebrates","Fungi & lichens","Amphibians & reptiles"];
+const R=["UK","England","Scotland","Wales","N. Ireland"];
+const T=["1970s","1980s","1990s","2000s","2010s"];
+const CAT=["Insufficient data","Strong decrease","Moderate decrease","Little change","Moderate increase","Strong increase"];
+const COL=["#888888","#7b2d5b","#f0a03c","#e6e1d3","#7fc4c9","#0b6e75"];
+const $=id=>document.getElementById(id);
+
+// ---- Illustrative data (seeded) -> uint8 category codes 0..5 ----
+function makeData(){
+  let s=42;const rnd=()=>(s=(s*1664525+1013904223)>>>0)/4294967296;
+  const base=[[-.3,-.6,-.7,-.6,-.5],[-.2,-.5,-.9,-.4,-.3],[-.5,-.9,-1.3,-1.1,-.9],[-.4,-1,-1.5,-1.7,-1.6],[-.2,-.5,-.8,-.7,-.7],[-.6,-1.2,-.5,.6,1.3],[0,-.3,-.5,-.6,-.6],[-.5,-.8,-.6,-.2,.1]];
+  const reg=[0,-.1,.1,-.05,.15];
+  const cat=v=>v<-1.2?1:v<-.4?2:v<.4?3:v<1.2?4:5;
+  const ab=new Uint8Array(400),di=new Uint8Array(400),cf=new Uint8Array(400);
+  for(let m=0;m<2;m++)for(let g=0;g<8;g++)for(let r=0;r<5;r++)for(let t=0;t<5;t++){
+    const i=((m*8+g)*5+r)*5+t;
+    let v=base[g][t]*(m?.55:1)+reg[r]*(r?1:0)+(rnd()-.5)*.7;
+    let c=cat(v);
+    if(r==4&&t<2)c=0;            // N. Ireland coverage starts later
+    if(g==6&&t<2)c=0;            // fungi & lichens: short series
+    if(g==7&&r==4&&t<3)c=0;
+    if(m==0&&(g==4||g==6)&&t<2)c=0; // abundance series sparse for plants early on
+    ab[i]=c;cf[i]=c?(rnd()<.3?1:rnd()<.6?2:3):0;
+  }
+  return{occ:new Uint8Array([...ab.slice(0,200),...ab.slice(200)]),conf:cf,shape:[2,8,5,5]};
+}
+const D=makeData();let occ=D.occ,conf=D.conf;
+
+// ---- Round-trip through an in-memory Zarr v3 store using zarrita.js ----
+async function viaZarr(){
+  const enc=o=>new TextEncoder().encode(JSON.stringify(o)),M=new Map();
+  const meta={zarr_format:3,node_type:"array",shape:D.shape,data_type:"uint8",
+    chunk_grid:{name:"regular",configuration:{chunk_shape:D.shape}},
+    chunk_key_encoding:{name:"default",configuration:{separator:"/"}},fill_value:0,
+    codecs:[{name:"bytes",configuration:{endian:"little"}}],dimension_names:["measure","group","region","decade"]};
+  for(const [n,a] of [["occ",D.occ],["conf",D.conf]]){M.set(`/${n}/zarr.json`,enc(meta));M.set(`/${n}/c/0/0/0/0`,a)}
+  const zarr=await import("https://cdn.jsdelivr.net/npm/zarrita@0.5.1/+esm");
+  const store={get:async k=>M.get(k)};
+  const out={};
+  for(const n of["occ","conf"]){
+    const arr=await zarr.open(zarr.root(store).resolve(n),{kind:"array"});
+    out[n]=Uint8Array.from((await zarr.get(arr)).data);
+  }
+  return out;
+}
+try{const z=await viaZarr();occ=z.occ;conf=z.conf;$("src").textContent="read via zarrita.js (in-memory Zarr v3)"}
+catch(e){console.warn(e);$("src").textContent="zarrita unavailable: using raw arrays"}
+
+// ---- UI ----
+const opt=(id,arr,all)=>{$(id).innerHTML=(all?'<option value="-1">All</option>':'')+arr.map((x,i)=>`<option value="${i}">${x}</option>`).join('')};
+opt("t",T,1);opt("g",G,1);opt("r",R,1);
+$("leg").innerHTML=COL.map((c,i)=>`<span><span class="sw ${i?'':'hat'}" style="background-color:${i?c:'transparent'}"></span>${CAT[(i+0)]}</span>`).join("");
+const ix=(m,g,r,t)=>((m*8+g)*5+r)*5+t;
+
+// ---- Three.js ----
+const el=$("cv");
+const sc=new THREE.Scene(),cam=new THREE.PerspectiveCamera(40,1,.1,100);cam.position.set(0,0,17);
+const rd=new THREE.WebGLRenderer({antialias:true,alpha:true});rd.setPixelRatio(devicePixelRatio);el.prepend(rd.domElement);
+sc.add(new THREE.AmbientLight(0xffffff,.75));const dl=new THREE.DirectionalLight(0xffffff,.6);dl.position.set(5,8,10);sc.add(dl);
+const grp=new THREE.Group();sc.add(grp);grp.rotation.set(.45,-.6,0);
+const SX=1.05,SY=1.05,SZ=1.05,ox=-3.5*SX,oy=-2*SY,oz=-2*SZ;
+const geo=new THREE.BoxGeometry(.88,.88,.88),eg=new THREE.EdgesGeometry(geo);
+const cells=[];
+for(let g=0;g<8;g++)for(let r=0;r<5;r++)for(let t=0;t<5;t++){
+  const mat=new THREE.MeshLambertMaterial({transparent:true});
+  const mesh=new THREE.Mesh(geo,mat);
+  const ln=new THREE.LineSegments(eg,new THREE.LineBasicMaterial({color:0x888888,transparent:true}));
+  mesh.position.set(ox+g*SX,oy+r*SY,oz+t*SZ);ln.position.copy(mesh.position);
+  mesh.userData={g,r,t};grp.add(mesh);grp.add(ln);cells.push({mesh,ln,g,r,t});
+}
+function lab(txt,x,y,z,sz=1.1,col="#667"){
+  const c=document.createElement("canvas");c.width=512;c.height=96;const x2=c.getContext("2d");
+  x2.font="600 44px system-ui,sans-serif";x2.fillStyle=getComputedStyle(document.body).color;x2.textAlign="center";x2.textBaseline="middle";x2.fillText(txt,256,48);
+  const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),transparent:true,depthTest:false}));
+  s.scale.set(sz*4,sz*.75,1);s.position.set(x,y,z);s.renderOrder=9;grp.add(s);
+}
+const sh=["Birds","Mammals","Butterflies","Moths","Plants","Fw inverts","Fungi/lichen","Herps"];
+sh.forEach((n,i)=>lab(n,ox+i*SX,oy-1.05,oz-1.6,.55));
+R.forEach((n,i)=>lab(n,ox-4.9,oy+i*SY,oz-.8,.5));
+T.forEach((n,i)=>lab(n,ox-4.2,oy-1.05,oz+i*SZ,.5));
+lab("WHAT: species group →",0,oy-1.9,oz-1.6,.7);
+lab("WHERE: nation ↑",ox-4.9,2.9,oz-.8,.6);
+lab("WHEN: decade →",ox-4.2,oy-1.9,0,.6);
+
+function refresh(){
+  const m=+$("m").value,ft=+$("t").value,fg=+$("g").value,fr=+$("r").value;
+  for(const c of cells){
+    const v=occ[ix(m,c.g,c.r,c.t)],k=conf[ix(m,c.g,c.r,c.t)];
+    const on=(ft<0||ft==c.t)&&(fg<0||fg==c.g)&&(fr<0||fr==c.r);
+    c.v=v;c.on=on;
+    c.mesh.visible=v>0;c.ln.visible=v==0;
+    if(v>0){c.mesh.material.color.set(COL[v]);c.mesh.material.opacity=on?(k==3?1:k==2?.72:.5):.05}
+    c.ln.material.opacity=on?.7:.07;
+  }
+  slice(m,ft<0?4:ft);
+}
+function slice(m,t){
+  $("sh").textContent=`2D slice: ${T[t]} (${m?"distribution":"abundance"})`;
+  let h="<table><tr><th></th>"+G.map((n,i)=>`<th>${sh[i]}</th>`).join("")+"</tr>";
+  for(let r=0;r<5;r++){h+=`<tr><td class="r">${R[r]}</td>`;
+    for(let g=0;g<8;g++){const v=occ[ix(m,g,r,t)];h+=`<td title="${G[g]}, ${R[r]}: ${CAT[v]}" class="${v?'':'hat'}" style="background-color:${v?COL[v]:'transparent'};height:24px"></td>`}
+    h+="</tr>"}
+  $("sl").innerHTML=h+"</table>";
+}
+["m","t","g","r"].forEach(i=>$(i).onchange=refresh);refresh();
+
+// interaction
+let drag=false,moved=0,px=0,py=0;
+el.addEventListener("pointerdown",e=>{drag=true;moved=0;px=e.clientX;py=e.clientY;el.style.cursor="grabbing";$("ar").checked=false});
+addEventListener("pointerup",()=>{drag=false;el.style.cursor="grab"});
+const ray=new THREE.Raycaster(),mv=new THREE.Vector2();
+el.addEventListener("pointermove",e=>{
+  if(drag){grp.rotation.y+=(e.clientX-px)*.008;grp.rotation.x=Math.max(-1.5,Math.min(1.5,grp.rotation.x+(e.clientY-py)*.008));moved+=Math.abs(e.clientX-px)+Math.abs(e.clientY-py);px=e.clientX;py=e.clientY;return}
+  const b=el.getBoundingClientRect();mv.set((e.clientX-b.left)/b.width*2-1,-(e.clientY-b.top)/b.height*2+1);
+  ray.setFromCamera(mv,cam);
+  const hit=ray.intersectObjects(cells.filter(c=>c.mesh.visible&&c.on).map(c=>c.mesh))[0];
+  if(hit){const{g,r,t}=hit.object.userData,m=+$("m").value,i=ix(m,g,r,t);
+    $("tip").innerHTML=`<b>${G[g]}</b> · ${R[r]} · ${T[t]}<br>${m?"Distribution":"Abundance"}: ${CAT[occ[i]]} (confidence ${["","low","medium","high"][conf[i]]})`}
+  else $("tip").textContent="Hover over a cube.";
+});
+el.addEventListener("wheel",e=>{e.preventDefault();cam.position.z=Math.max(9,Math.min(30,cam.position.z+e.deltaY*.02))},{passive:false});
+let pinch=0;
+el.addEventListener("touchmove",e=>{if(e.touches.length==2){const d=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);if(pinch)cam.position.z=Math.max(9,Math.min(30,cam.position.z-(d-pinch)*.05));pinch=d}},{passive:true});
+el.addEventListener("touchend",()=>pinch=0);
+function size(){const w=el.clientWidth,h=el.clientHeight;rd.setSize(w,h,false);cam.aspect=w/h;cam.position.z=Math.max(cam.position.z,w<500?24:17);cam.updateProjectionMatrix()}
+addEventListener("resize",size);size();
+(function loop(){requestAnimationFrame(loop);if($("ar").checked)grp.rotation.y+=.004;rd.render(sc,cam)})();
+</script></body></html>
