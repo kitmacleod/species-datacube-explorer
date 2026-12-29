@@ -2,7 +2,9 @@
 
 A proof of concept showing how the headline messages of the [State of Nature 2023 report](https://stateofnature.org.uk/) (UK) could be made more interactive and engaging by presenting them as a rotatable 3D datacube, rather than as a series of static charts.
 
-Open `index.html` in a browser, or serve the folder (for example `python3 -m http.server`). There is no build step.
+**Live demo:** https://kitmacleod.github.io/species-datacube-explorer/ (requires GitHub Pages to be enabled for the repo: Settings, Pages, deploy from branch `main`, folder `/ (root)`).
+
+Or open `index.html` in a browser, or serve the folder (for example `python3 -m http.server`). There is no build step.
 
 > **The data in this demo is synthetic.** The values are illustrative placeholders, not the published State of Nature figures. Do not cite them. See [Data](#data-read-this-first).
 
